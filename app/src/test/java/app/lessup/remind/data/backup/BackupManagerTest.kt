@@ -30,6 +30,8 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
+import kotlin.test.assertFailsWith
+import org.json.JSONObject
 
 @OptIn(ExperimentalCoroutinesApi::class)
 class BackupManagerTest {
@@ -109,6 +111,44 @@ class BackupManagerTest {
             assertEquals(ThemeMode.DARK, harness.repository.themeMode.first())
 
             coVerify { scheduler.rebuildAll() }
+        }
+    }
+
+    @Test
+    fun `import fails for unsupported backup version`() = runTest {
+        val itemRepo = ItemRepository(FakeItemDao())
+        val subRepo = SubscriptionRepository(FakeSubscriptionDao())
+        createSettingsHarness(this).use { harness ->
+            val scheduler = mockk<ReminderScheduler>(relaxed = true)
+            val manager = BackupManager(itemRepo, subRepo, harness.repository, scheduler)
+
+            val originalItems = listOf(
+                ItemEntity(
+                    id = 1,
+                    name = "Sample",
+                    purchasedAt = LocalDate(2024, 1, 1),
+                    shelfLifeDays = null,
+                    expiryAt = null,
+                    notes = null,
+                    createdAt = Instant.DISTANT_PAST,
+                    updatedAt = Instant.DISTANT_PAST,
+                )
+            )
+            originalItems.forEach { itemRepo.add(it) }
+
+            val invalidPayload = JSONObject().apply {
+                put("version", 2)
+                put("generatedAt", "2024-01-01T00:00:00Z")
+                put("settings", JSONObject())
+                put("items", org.json.JSONArray())
+                put("subscriptions", org.json.JSONArray())
+            }
+            val bytes = BackupCrypto.wrapPlain(invalidPayload.toString().toByteArray())
+
+            assertFailsWith<IllegalArgumentException> { manager.import(bytes, null) }
+
+            assertContentEquals(originalItems, itemRepo.all())
+            coVerify(exactly = 0) { scheduler.rebuildAll() }
         }
     }
 
