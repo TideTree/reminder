@@ -56,6 +56,8 @@ class BackupManager @Inject constructor(
     suspend fun import(bytes: ByteArray, password: String?) {
         val decoded = BackupCrypto.decrypt(bytes, password)
         val payload = JSONObject(String(decoded, Charsets.UTF_8))
+        val version = payload.optInt("version", 1)
+        require(version == 1) { "Unsupported backup version: $version" }
         val items = payload.optJSONArray("items")?.toItemEntities().orEmpty()
         val subs = payload.optJSONArray("subscriptions")?.toSubscriptionEntities().orEmpty()
         val settings = payload.optJSONObject("settings")
